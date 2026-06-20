@@ -55,28 +55,61 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // ── 3. Lookup Kartu RFID ─────────────────────────────────
-    const { data: card, error: cardError } = await supabaseAdmin
+    // ── 3. Lookup Kartu RFID (any status, untuk cek transferred) ──
+    const { data: card } = await supabaseAdmin
       .from('rfid_cards')
       .select('*, users(*)')
       .eq('uid', uid)
-      .eq('is_active', true)
+      .order('created_at', { ascending: false })
+      .limit(1)
       .single()
 
-    if (cardError || !card) {
-      // Kartu tidak terdaftar → log denied
+    if (!card) {
+      // Kartu tidak terdaftar sama sekali → log denied
       await supabaseAdmin.from('attendance_logs').insert({
         user_id: null,
         rfid_uid: uid,
         scan_type: 'denied',
         whatsapp_sent: false,
         notes: 'Kartu tidak terdaftar di sistem',
+        reason: 'unregistered',
       })
+      return NextResponse.json({ granted: false, reason: 'Kartu tidak terdaftar' })
+    }
 
+    // Cek status kartu
+    if (card.status === 'transferred') {
+      const transferredTo = card.transferred_to_uid || 'kartu baru'
+      await supabaseAdmin.from('attendance_logs').insert({
+        user_id: card.user_id,
+        rfid_uid: uid,
+        scan_type: 'denied',
+        whatsapp_sent: false,
+        notes: `Kartu sudah ditransfer ke ${transferredTo}`,
+        reason: 'using_transferred_card',
+      })
       return NextResponse.json({
         granted: false,
-        reason: 'Kartu tidak terdaftar',
+        reason: 'Kartu sudah ditransfer',
+        transferred_to: transferredTo,
+        message: `Kartu ini sudah dipindah ke ${transferredTo}. Gunakan kartu baru!`,
       })
+    }
+
+    if (card.status === 'lost') {
+      await supabaseAdmin.from('attendance_logs').insert({
+        user_id: card.user_id, rfid_uid: uid, scan_type: 'denied',
+        whatsapp_sent: false, notes: 'Kartu dilaporkan hilang', reason: 'lost_card',
+      })
+      return NextResponse.json({ granted: false, reason: 'Kartu dilaporkan hilang' })
+    }
+
+    if (card.status !== 'active') {
+      await supabaseAdmin.from('attendance_logs').insert({
+        user_id: card.user_id, rfid_uid: uid, scan_type: 'denied',
+        whatsapp_sent: false, notes: `Kartu status: ${card.status}`, reason: card.status,
+      })
+      return NextResponse.json({ granted: false, reason: 'Kartu tidak aktif' })
     }
 
     const user = card.users

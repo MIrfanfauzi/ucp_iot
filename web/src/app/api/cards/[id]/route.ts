@@ -16,9 +16,14 @@ export async function PUT(
     const body = await request.json()
     const { label, is_active, user_id } = body
 
+    const updatePayload: any = { label, is_active, user_id }
+    if (is_active !== undefined) {
+      updatePayload.status = is_active ? 'active' : 'inactive'
+    }
+
     const { data, error } = await supabaseAdmin
       .from('rfid_cards')
-      .update({ label, is_active, user_id })
+      .update(updatePayload)
       .eq('id', id)
       .select('*, users(id, full_name, nim)')
       .single()

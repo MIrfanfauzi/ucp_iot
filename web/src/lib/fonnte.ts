@@ -76,6 +76,51 @@ Anda telah *PULANG* pada:
 Terima kasih, sampai jumpa besok! 👋`
 }
 
+export function buildTransferMessage(name: string, oldUid: string, newUid: string, preservedLogs: number): string {
+  return `🔄 *KARTU ANDA TELAH DIPINDAH*
+
+Halo ${name}!
+
+Kartu RFID Anda telah berhasil dipindahkan:
+
+📤 Kartu Lama: ${oldUid} (nonaktif)
+📥 Kartu Baru: ${newUid} (aktif) ✅
+
+📊 ${preservedLogs} riwayat absensi tetap terjaga
+
+Silakan gunakan kartu baru.
+
+Jika ini bukan permintaan Anda, segera hubungi admin.`
+}
+
+export function buildPairingMessage(name: string, newUid: string): string {
+  return `✅ *KARTU RFID DIDAFTARKAN*
+
+Halo ${name}!
+
+Kartu RFID Anda telah berhasil didaftarkan:
+
+🪪 UID: ${newUid}
+📍 ${LAB_NAME}
+
+Silakan gunakan kartu ini untuk absensi.
+
+Jika ini bukan permintaan Anda, segera hubungi admin.`
+}
+
+export function buildCardResetMessage(name: string, uid: string, reason: string): string {
+  return `⚠️ *KARTU RFID DIRESET*
+
+Halo ${name}!
+
+Kartu RFID Anda dengan UID ${uid} telah direset.
+
+Alasan: ${reason}
+
+Kartu tersebut tidak dapat digunakan lagi.
+Silakan hubungi admin untuk mendaftarkan kartu pengganti.`
+}
+
 export function buildDeniedAdminMessage(uid: string, time: string): string {
   return `🔴 *AKSES DITOLAK*
 
@@ -87,6 +132,7 @@ Terjadi percobaan akses dengan kartu tidak terdaftar:
 
 Harap segera cek sistem! ⚠️`
 }
+
 
 // ── Helpers ──────────────────────────────────────────────────
 

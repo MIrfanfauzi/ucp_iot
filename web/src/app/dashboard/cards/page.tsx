@@ -2,15 +2,19 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import CardModal from '@/components/CardModal'
+import AuditModal from '@/components/AuditModal'
+import ResetCardModal from '@/components/ResetCardModal'
 import type { RfidCard } from '@/lib/supabase'
 import { formatDateShort } from '@/lib/utils'
-import { Plus, Trash2, RefreshCw, ToggleLeft, ToggleRight } from 'lucide-react'
+import { Plus, Trash2, RefreshCw, ToggleLeft, ToggleRight, History, ShieldAlert } from 'lucide-react'
 
 export default function CardsPage() {
   const [cards, setCards] = useState<RfidCard[]>([])
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
+  const [activeAudit, setActiveAudit] = useState<{ id: string; uid: string; ownerName: string } | null>(null)
+  const [activeReset, setActiveReset] = useState<{ id: string; uid: string; ownerName: string } | null>(null)
 
   const fetchCards = useCallback(async () => {
     setLoading(true)
@@ -30,11 +34,12 @@ export default function CardsPage() {
   }, [fetchCards])
 
   const toggleActive = async (card: RfidCard) => {
+    const nextActive = card.status !== 'active'
     try {
       await fetch(`/api/cards/${card.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_active: !card.is_active }),
+        body: JSON.stringify({ is_active: nextActive }),
       })
       fetchCards()
     } catch (err) {
@@ -49,6 +54,23 @@ export default function CardsPage() {
       fetchCards()
     } catch (err) {
       console.error(err)
+    }
+  }
+
+  const getStatusBadge = (status: RfidCard['status'] | string) => {
+    switch (status) {
+      case 'active':
+        return <span className="badge badge-active">✅ Aktif</span>
+      case 'inactive':
+        return <span className="badge badge-inactive">❌ Nonaktif</span>
+      case 'transferred':
+        return <span className="badge" style={{ background: 'rgba(237,137,54,0.1)', color: 'var(--accent-orange)', border: '1px solid rgba(237,137,54,0.2)' }}>🔄 Ditransfer</span>
+      case 'lost':
+        return <span className="badge" style={{ background: 'rgba(245,101,101,0.1)', color: 'var(--accent-red)', border: '1px solid rgba(245,101,101,0.2)' }}>⚠️ Hilang</span>
+      case 'revoked':
+        return <span className="badge" style={{ background: 'rgba(245,101,101,0.1)', color: 'var(--accent-red)', border: '1px solid rgba(245,101,101,0.2)' }}>🚫 Dicabut</span>
+      default:
+        return <span className="badge badge-inactive">{status}</span>
     }
   }
 
@@ -80,6 +102,25 @@ export default function CardsPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {activeAudit && (
+        <AuditModal
+          cardId={activeAudit.id}
+          cardUid={activeAudit.uid}
+          ownerName={activeAudit.ownerName}
+          onClose={() => setActiveAudit(null)}
+        />
+      )}
+
+      {activeReset && (
+        <ResetCardModal
+          cardId={activeReset.id}
+          cardUid={activeReset.uid}
+          ownerName={activeReset.ownerName}
+          onClose={() => setActiveReset(null)}
+          onSuccess={fetchCards}
+        />
       )}
 
       {/* Header */}
@@ -175,9 +216,7 @@ export default function CardsPage() {
                       {card.users?.nim || '—'}
                     </td>
                     <td>
-                      <span className={`badge ${card.is_active ? 'badge-active' : 'badge-inactive'}`}>
-                        {card.is_active ? '✅ Aktif' : '❌ Nonaktif'}
-                      </span>
+                      {getStatusBadge(card.status)}
                     </td>
                     <td style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                       {formatDateShort(card.created_at)}
@@ -187,10 +226,28 @@ export default function CardsPage() {
                         <button
                           className="btn btn-ghost btn-sm"
                           onClick={() => toggleActive(card)}
-                          title={card.is_active ? 'Nonaktifkan' : 'Aktifkan'}
-                          style={{ color: card.is_active ? 'var(--accent-orange)' : 'var(--accent-green)' }}
+                          title={card.status === 'active' ? 'Nonaktifkan' : 'Aktifkan'}
+                          style={{ color: card.status === 'active' ? 'var(--accent-orange)' : 'var(--accent-green)' }}
                         >
-                          {card.is_active ? <ToggleRight size={15} /> : <ToggleLeft size={15} />}
+                          {card.status === 'active' ? <ToggleRight size={15} /> : <ToggleLeft size={15} />}
+                        </button>
+                        {card.status === 'active' && (
+                          <button
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => setActiveReset({ id: card.id, uid: card.uid, ownerName: card.users?.full_name || '—' })}
+                            title="Reset Kartu (Hilang/Dicabut)"
+                            style={{ color: 'var(--accent-orange)' }}
+                          >
+                            <ShieldAlert size={14} />
+                          </button>
+                        )}
+                        <button
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => setActiveAudit({ id: card.id, uid: card.uid, ownerName: card.users?.full_name || '—' })}
+                          title="Riwayat Audit Kartu"
+                          style={{ color: 'var(--accent-cyan)' }}
+                        >
+                          <History size={14} />
                         </button>
                         <button
                           className="btn btn-danger btn-sm"

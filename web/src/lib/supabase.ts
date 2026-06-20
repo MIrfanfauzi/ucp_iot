@@ -18,6 +18,10 @@ export type RfidCard = {
   user_id: string
   label: string
   is_active: boolean
+  status: 'active' | 'inactive' | 'transferred' | 'lost' | 'revoked'
+  transferred_to_uid: string | null
+  transferred_at: string | null
+  registration_method: 'manual' | 'pairing' | 'transfer'
   created_at: string
   users?: User
 }
@@ -30,6 +34,38 @@ export type AttendanceLog = {
   scanned_at: string
   whatsapp_sent: boolean
   notes: string | null
+  reason: string | null
+  users?: User
+}
+
+export type DeviceSession = {
+  id: string
+  session_code: string
+  mode: 'pairing' | 'transfer'
+  status: 'pending' | 'success' | 'expired' | 'cancelled'
+  target_user_id: string | null
+  old_card_uid: string | null
+  old_card_id: string | null
+  new_card_uid: string | null
+  preserved_logs: number | null
+  expires_at: string
+  created_at: string
+  completed_at: string | null
+  users?: User
+}
+
+export type CardHistory = {
+  id: string
+  card_id: string | null
+  card_uid: string
+  user_id: string | null
+  action: 'registered' | 'activated' | 'deactivated' | 'transferred_from' | 'transferred_to' | 'lost' | 'reset' | 'revoked' | 'restored'
+  reason: string | null
+  related_uid: string | null
+  session_id: string | null
+  performed_by: string
+  created_at: string
+  rfid_cards?: RfidCard
   users?: User
 }
 

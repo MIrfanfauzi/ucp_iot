@@ -16,6 +16,8 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
     const date = searchParams.get('date')
+    const startDate = searchParams.get('start_date')
+    const endDate = searchParams.get('end_date')
     const scanType = searchParams.get('scan_type')
     const userId = searchParams.get('user_id')
     const limit = parseInt(searchParams.get('limit') || '50')
@@ -31,6 +33,13 @@ export async function GET(request: NextRequest) {
       const start = `${date}T00:00:00+07:00`
       const end = `${date}T23:59:59+07:00`
       query = query.gte('scanned_at', start).lte('scanned_at', end)
+    } else {
+      if (startDate) {
+        query = query.gte('scanned_at', `${startDate}T00:00:00+07:00`)
+      }
+      if (endDate) {
+        query = query.lte('scanned_at', `${endDate}T23:59:59+07:00`)
+      }
     }
 
     if (scanType) {

@@ -86,10 +86,268 @@ void setup() {
   Serial.println("System Ready. Tap your card...");
 }
 
+// ====== Polling & Special Mode Functions ======
+unsigned long lastPollTime = 0;
+const unsigned long pollInterval = 3000; // 3 detik
+
+// Forward declarations
+void enterSpecialMode(String mode, String sessionId, String sessionCode, String userName, String oldUid, int expiresIn);
+void sendCompleteRequest(String mode, String sessionId, String sessionCode, String newUid, String userName, String oldUid);
+void showSpecialModeOLED(String mode, String userName, String oldUid, String sessionCode, int expiresIn);
+void playAscendingAlert();
+void ledBlinkAlternating(int times);
+
+void checkDeviceMode() {
+  if (millis() - lastPollTime < pollInterval) return;
+  lastPollTime = millis();
+
+  if (WiFi.status() != WL_CONNECTED) return;
+
+  WiFiClientSecure client;
+  client.setInsecure();
+
+  HTTPClient http;
+
+  // URL check-mode
+  String checkUrl = API_URL;
+  checkUrl.replace("/api/device/scan", "/api/device/check-mode");
+
+  http.begin(client, checkUrl);
+  http.addHeader("x-device-key", API_KEY);
+  http.setTimeout(4000); // 4s timeout
+
+  int httpCode = http.GET();
+  if (httpCode == 200) {
+    String payload = http.getString();
+    StaticJsonDocument<512> doc;
+    DeserializationError err = deserializeJson(doc, payload);
+    if (!err) {
+      String mode = doc["mode"] | "normal";
+      if (mode == "pairing" || mode == "transfer") {
+        String sessionId = doc["session_id"] | "";
+        String sessionCode = doc["session_code"] | "";
+        String userName = doc["user_name"] | "Unknown";
+        String oldUid = doc["old_uid"] | "";
+        int expiresIn = doc["expires_in"] | 60;
+
+        http.end(); // Akhiri HTTP connection check-mode dulu sebelum masuk blocking loop
+
+        enterSpecialMode(mode, sessionId, sessionCode, userName, oldUid, expiresIn);
+        return;
+      }
+    }
+  }
+  http.end();
+}
+
+void enterSpecialMode(String mode, String sessionId, String sessionCode, String userName, String oldUid, int expiresIn) {
+  // LED blink & buzzer beep ascending
+  playAscendingAlert();
+  ledBlinkAlternating(5);
+
+  unsigned long modeStart = millis();
+  unsigned long timeoutMs = (unsigned long)expiresIn * 1000;
+
+  // Tampilkan layar info mode di OLED
+  showSpecialModeOLED(mode, userName, oldUid, sessionCode, expiresIn);
+
+  bool cardDetected = false;
+  unsigned long lastTimerUpdate = millis();
+  int currentExpiresIn = expiresIn;
+
+  while (millis() - modeStart < timeoutMs) {
+    // Polling berkala untuk update sisa waktu di OLED setiap 1 detik
+    if (millis() - lastTimerUpdate >= 1000) {
+      lastTimerUpdate = millis();
+      currentExpiresIn--;
+      if (currentExpiresIn < 0) currentExpiresIn = 0;
+      showSpecialModeOLED(mode, userName, oldUid, sessionCode, currentExpiresIn);
+    }
+
+    // Tap kartu di RC522
+    if (mfrc522.PICC_IsNewCardPresent() && mfrc522.PICC_ReadCardSerial()) {
+      // Baca UID
+      String newUid = "";
+      for (byte i = 0; i < mfrc522.uid.size; i++) {
+        if (mfrc522.uid.uidByte[i] < 0x10) newUid += "0";
+        newUid += String(mfrc522.uid.uidByte[i], HEX);
+      }
+      newUid.toUpperCase();
+
+      // Stop komunikasi kartu agar tidak re-trigger
+      mfrc522.PICC_HaltA();
+      mfrc522.PCD_StopCrypto1();
+
+      // Validasi lokal (UID baru != UID lama untuk transfer)
+      if (mode == "transfer" && newUid == oldUid) {
+        showOLED("TRANSFER ERROR", "Kartu Baru Sama", "Dgn Kartu Lama", "Gunakan Kartu Lain");
+        playDenied();
+        ledFlash(LED_RED, 3);
+        delay(2500);
+        showSpecialModeOLED(mode, userName, oldUid, sessionCode, currentExpiresIn);
+        continue;
+      }
+
+      cardDetected = true;
+      sendCompleteRequest(mode, sessionId, sessionCode, newUid, userName, oldUid);
+      break;
+    }
+
+    delay(50);
+  }
+
+  if (!cardDetected) {
+    showOLED("MODE TIMEOUT", "Sesi Berakhir", "Kembali ke normal", "");
+    playDenied();
+    delay(2000);
+  }
+
+  showStandby();
+}
+
+void sendCompleteRequest(String mode, String sessionId, String sessionCode, String newUid, String userName, String oldUid) {
+  if (WiFi.status() != WL_CONNECTED) {
+    showOLED("OFFLINE", "Gagal mengirim", "Koneksi terputus", "");
+    playDenied();
+    ledFlash(LED_RED, 2);
+    return;
+  }
+
+  WiFiClientSecure client;
+  client.setInsecure();
+
+  HTTPClient http;
+
+  // Ganti url domain sesuai config API_URL
+  String completeUrl = API_URL;
+  completeUrl.replace("/api/device/scan", mode == "pairing" ? "/api/cards/pair/complete" : "/api/cards/transfer/complete");
+
+  http.begin(client, completeUrl);
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("x-device-key", API_KEY);
+  http.setTimeout(10000); // 10s timeout
+
+  StaticJsonDocument<256> reqDoc;
+  reqDoc["session_code"] = sessionCode;
+  reqDoc["uid"] = newUid;
+
+  String reqBody;
+  serializeJson(reqDoc, reqBody);
+
+  Serial.println("POST Complete: " + completeUrl + " -> " + reqBody);
+  int httpCode = http.POST(reqBody);
+
+  if (httpCode == 200) {
+    String payload = http.getString();
+    Serial.println("Complete Response: " + payload);
+
+    StaticJsonDocument<512> doc;
+    DeserializationError err = deserializeJson(doc, payload);
+
+    if (!err && doc["success"] == true) {
+      if (mode == "pairing") {
+        showOLED("== PAIRING OK! ==", "User: " + userName, "UID: " + newUid, "Berhasil terdaftar");
+      } else {
+        int preserved = doc["preserved_logs"] | 0;
+        showOLED("== TRANSFER OK! ==", userName, "Baru: " + newUid, String(preserved) + " logs preserved");
+      }
+
+      // Buzzer success
+      tone(BUZZER_PIN, 1000, 100); delay(120);
+      tone(BUZZER_PIN, 1500, 100); delay(120);
+      tone(BUZZER_PIN, 2000, 200); delay(220);
+      noTone(BUZZER_PIN);
+
+      digitalWrite(LED_GREEN, HIGH);
+      delay(3000);
+      digitalWrite(LED_GREEN, LOW);
+    } else {
+      String errorMsg = doc["error"] | "Gagal register";
+      if (errorMsg.length() > 16) errorMsg = errorMsg.substring(0, 16);
+      showOLED("REGISTRASI GAGAL", errorMsg, "Coba lagi", "");
+      playDenied();
+      ledFlash(LED_RED, 3);
+      delay(3000);
+    }
+  } else {
+    Serial.printf("HTTP Error: %d\n", httpCode);
+    showOLED("SERVER ERROR", "Code: " + String(httpCode), "Hubungi admin", "");
+    playDenied();
+    ledFlash(LED_RED, 2);
+    delay(3000);
+  }
+  http.end();
+}
+
+void playAscendingAlert() {
+  tone(BUZZER_PIN, 1000, 100); delay(150);
+  tone(BUZZER_PIN, 1500, 100); delay(150);
+  tone(BUZZER_PIN, 2000, 150); delay(200);
+  noTone(BUZZER_PIN);
+}
+
+void ledBlinkAlternating(int times) {
+  for (int i = 0; i < times; i++) {
+    digitalWrite(LED_GREEN, HIGH);
+    digitalWrite(LED_RED, LOW);
+    delay(150);
+    digitalWrite(LED_GREEN, LOW);
+    digitalWrite(LED_RED, HIGH);
+    delay(150);
+  }
+  digitalWrite(LED_RED, LOW);
+}
+
+void showSpecialModeOLED(String mode, String userName, String oldUid, String sessionCode, int expiresIn) {
+  display.clearDisplay();
+  display.setTextColor(SSD1306_WHITE);
+
+  if (mode == "pairing") {
+    display.setTextSize(1);
+    display.setCursor(0, 0);
+    display.println("== PAIRING MODE ==");
+    display.drawLine(0, 10, 128, 10, SSD1306_WHITE);
+
+    display.setCursor(0, 14);
+    display.println("Daftar: " + userName);
+
+    display.setCursor(0, 26);
+    display.println("Kode: " + sessionCode);
+
+    display.setCursor(0, 38);
+    display.println("Tap kartu baru...");
+
+    display.setCursor(0, 52);
+    display.println("Sisa waktu: " + String(expiresIn) + "s");
+  } else if (mode == "transfer") {
+    display.setTextSize(1);
+    display.setCursor(0, 0);
+    display.println("== TRANSFER MODE ==");
+    display.drawLine(0, 10, 128, 10, SSD1306_WHITE);
+
+    display.setCursor(0, 14);
+    display.println("User: " + userName);
+
+    display.setCursor(0, 26);
+    display.println("Lama: " + oldUid);
+
+    display.setCursor(0, 38);
+    display.println("Tap kartu BARU...");
+
+    display.setCursor(0, 52);
+    display.println("Sisa waktu: " + String(expiresIn) + "s");
+  }
+
+  display.display();
+}
+
 // ====================================================
 // LOOP UTAMA
 // ====================================================
 void loop() {
+  // Cek apakah server menyuruh masuk mode pairing/transfer
+  checkDeviceMode();
+
   // Reconnect WiFi jika terputus
   if (WiFi.status() != WL_CONNECTED) {
     wifiConnected = false;
@@ -254,8 +512,18 @@ void handleResponse(String payload) {
   } else {
     // ❌ DITOLAK
     String reason = doc["reason"] | "Tidak terdaftar";
-    if (reason.length() > 16) reason = reason.substring(0, 16);
-    showOLED("AKSES DITOLAK", "UID tidak dikenal", reason, "");
+    String customMsg = doc["message"] | "";
+
+    if (customMsg != "") {
+      // Tampilkan kustom message ke OLED
+      String line2 = customMsg.substring(0, 16);
+      String line3 = customMsg.length() > 16 ? customMsg.substring(16, 32) : "";
+      String line4 = customMsg.length() > 32 ? customMsg.substring(32, 48) : "";
+      showOLED("KARTU DITOLAK", line2, line3, line4);
+    } else {
+      if (reason.length() > 16) reason = reason.substring(0, 16);
+      showOLED("AKSES DITOLAK", "UID tidak dikenal", reason, "");
+    }
     playDenied();
     ledFlash(LED_RED, 3);
   }

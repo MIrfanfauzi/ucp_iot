@@ -9,11 +9,13 @@ import {
   ClipboardList,
   LogOut,
   Wifi,
+  FileBarChart,
 } from 'lucide-react'
 
 const navItems = [
   { href: '/dashboard',            icon: LayoutDashboard, label: 'Dashboard' },
   { href: '/dashboard/attendance', icon: ClipboardList,   label: 'Log Absensi' },
+  { href: '/dashboard/reports',    icon: FileBarChart,    label: 'Laporan Absensi' },
   { href: '/dashboard/users',      icon: Users,           label: 'Data Mahasiswa' },
   { href: '/dashboard/cards',      icon: CreditCard,      label: 'Kartu RFID' },
 ]
