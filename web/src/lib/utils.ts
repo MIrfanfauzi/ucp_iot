@@ -1,16 +1,17 @@
-import { format, parseISO } from 'date-fns'
-import { id as localeId } from 'date-fns/locale'
 
 /**
  * Format waktu WIB dari ISO string
- * e.g. "2026-06-20T07:30:00.000Z" → "07:30"
+ * e.g. "2026-06-20T07:30:00.000Z" → "14:30"
  */
 export function formatTimeWIB(isoString: string): string {
   try {
-    const date = parseISO(isoString)
-    // +7 jam untuk WIB
-    const wib = new Date(date.getTime() + 7 * 60 * 60 * 1000)
-    return format(wib, 'HH:mm')
+    const date = new Date(isoString)
+    return new Intl.DateTimeFormat('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    }).format(date).replace(/\./g, ':')
   } catch {
     return '--:--'
   }
@@ -22,9 +23,14 @@ export function formatTimeWIB(isoString: string): string {
  */
 export function formatDateID(isoString: string): string {
   try {
-    const date = parseISO(isoString)
-    const wib = new Date(date.getTime() + 7 * 60 * 60 * 1000)
-    return format(wib, 'EEEE, d MMMM yyyy', { locale: localeId })
+    const date = new Date(isoString)
+    return new Intl.DateTimeFormat('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric'
+    }).format(date)
   } catch {
     return '--'
   }
@@ -35,9 +41,13 @@ export function formatDateID(isoString: string): string {
  */
 export function formatDateShort(isoString: string): string {
   try {
-    const date = parseISO(isoString)
-    const wib = new Date(date.getTime() + 7 * 60 * 60 * 1000)
-    return format(wib, 'd MMM yyyy', { locale: localeId })
+    const date = new Date(isoString)
+    return new Intl.DateTimeFormat('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric'
+    }).format(date)
   } catch {
     return '--'
   }
@@ -48,9 +58,22 @@ export function formatDateShort(isoString: string): string {
  */
 export function formatDateTime(isoString: string): string {
   try {
-    const date = parseISO(isoString)
-    const wib = new Date(date.getTime() + 7 * 60 * 60 * 1000)
-    return format(wib, 'd MMM yyyy, HH:mm', { locale: localeId })
+    const date = new Date(isoString)
+    const formattedDate = new Intl.DateTimeFormat('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }).format(date)
+    
+    const formattedTime = new Intl.DateTimeFormat('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    }).format(date).replace(/\./g, ':')
+    
+    return `${formattedDate}, ${formattedTime}`
   } catch {
     return '--'
   }
@@ -61,9 +84,19 @@ export function formatDateTime(isoString: string): string {
  * Digunakan untuk filter query Supabase
  */
 export function todayWIB(): string {
-  const now = new Date()
-  const wib = new Date(now.getTime() + 7 * 60 * 60 * 1000)
-  return format(wib, 'yyyy-MM-dd')
+  try {
+    const now = new Date()
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(now)
+  } catch {
+    const now = new Date()
+    const wib = new Date(now.getTime() + 7 * 60 * 60 * 1000)
+    return wib.toISOString().split('T')[0]
+  }
 }
 
 /**
